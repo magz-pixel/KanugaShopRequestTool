@@ -7,9 +7,18 @@ const AUTH_PREFIXES = ["/login"];
 export async function middleware(req: NextRequest) {
   const res = NextResponse.next();
 
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!supabaseUrl || !supabaseAnonKey) {
+    return new NextResponse(
+      "Server misconfigured: missing NEXT_PUBLIC_SUPABASE_URL or NEXT_PUBLIC_SUPABASE_ANON_KEY.",
+      { status: 500 },
+    );
+  }
+
   const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    supabaseUrl,
+    supabaseAnonKey,
     {
       cookies: {
         getAll() {
@@ -40,6 +49,14 @@ export async function middleware(req: NextRequest) {
   }
 
   if (isAuth && user) {
+    // Avoid redirect loops if the DB trigger that creates `profiles` wasn't installed yet.
+    const { data: prof } = await supabase
+      .from("profiles")
+      .select("id")
+      .eq("id", user.id)
+      .maybeSingle();
+    if (!prof) return res;
+
     const url = req.nextUrl.clone();
     url.pathname = "/app";
     return NextResponse.redirect(url);
